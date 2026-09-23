@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Jev VAD — client-side turn detection for Agora ConvoAI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400..700;1,400..700&family=Space+Mono:wght@400;700&display=swap" />
+<style>
+  :root{
+    --agora-black:#000000; --agora-off-black:#0F0F0F; --n1:#171717; --n2:#2C2C2C; --n3:#484848; --n4:#626262;
+    --agora-blue:#00C2FF; --agora-blue-dark:#075C9A; --agora-cyan:#A0FAFF;
+    --agora-purple:#C46FFB; --agora-purple-dark:#9443C7;
+    --agora-gray:#B3B3B3; --agora-off-white:#FCF9F8;
+    --success:#42B03D; --warning:#DCA311; --danger:#DE344A;
+    --font:"Jokker","Instrument Sans",ui-sans-serif,system-ui,sans-serif;
+    --mono:"Space Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+    --ease:cubic-bezier(.2,.7,.2,1);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--agora-black);color:var(--agora-off-white);font-family:var(--font);letter-spacing:-0.01em;line-height:1.4}
+  a{color:var(--agora-blue);text-decoration:none}
+  a:hover{text-decoration:underline}
+  h1,h2,h3{line-height:1;margin:0;font-weight:600}
+  h1{font-size:clamp(40px,6.5vw,88px);letter-spacing:-0.03em}
+  h2{font-size:clamp(28px,3.6vw,48px);letter-spacing:-0.025em}
+  h3{font-size:18px;letter-spacing:-0.01em}
+  p{margin:0}
+  .muted{color:var(--agora-gray)}
+  .mono{font-family:var(--mono);font-size:12.5px}
+  section{position:relative;min-height:100vh;padding:clamp(48px,7vw,96px) clamp(20px,6vw,96px);display:flex;flex-direction:column;justify-content:center;border-top:1px solid var(--n1)}
+  section:first-of-type{border-top:0}
+  .wrap{max-width:1180px;width:100%;margin:0 auto}
+  .kicker{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--agora-blue);font-weight:600;margin-bottom:18px}
+  .lede{font-size:clamp(18px,1.6vw,22px);color:var(--agora-gray);max-width:820px;margin-top:22px}
+
+  /* hero */
+  .hero{overflow:hidden}
+  .aura{position:absolute;inset:-20% -10% auto -10%;height:120%;pointer-events:none;
+    background:
+      radial-gradient(60% 55% at 70% 30%, rgba(0,194,255,.28), transparent 60%),
+      radial-gradient(45% 45% at 25% 70%, rgba(196,111,251,.22), transparent 60%);
+    filter:blur(20px);animation:drift 14s var(--ease) infinite alternate}
+  @keyframes drift{from{transform:translate3d(0,0,0)}to{transform:translate3d(-2%,2%,0)}}
+  .brand{display:flex;align-items:center;gap:14px;margin-bottom:56px}
+  .brand img{height:26px;display:block}
+  .brand span{color:var(--agora-gray);font-size:14px}
+  .rise{animation:rise .8s var(--ease) both}
+  .rise.d1{animation-delay:.1s}.rise.d2{animation-delay:.2s}.rise.d3{animation-delay:.3s}
+  @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  .cta{display:inline-flex;gap:12px;margin-top:36px;flex-wrap:wrap}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border-radius:10px;font-weight:600;font-size:15px;transition:transform .2s var(--ease),background .2s}
+  .btn.primary{background:var(--agora-blue);color:#000}
+  .btn.primary:hover{transform:translateY(-1px);text-decoration:none}
+  .btn.ghost{border:1px solid var(--n2);color:var(--agora-off-white)}
+  .live{display:inline-flex;align-items:center;gap:8px;color:var(--agora-cyan);font-size:13px;margin-top:28px}
+  .live i{width:8px;height:8px;border-radius:50%;background:var(--agora-blue);animation:pulse 1.6s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.8)}}
+
+  /* grids & cards */
+  .grid{display:grid;gap:18px;margin-top:40px}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+  .g3{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+  .card{background:var(--agora-off-black);border:1px solid var(--n1);border-radius:16px;padding:22px}
+  .card h3{margin-bottom:10px}
+  .card p{color:var(--agora-gray);font-size:15px}
+  .tag{display:inline-block;font-family:var(--mono);font-size:11px;padding:3px 8px;border-radius:6px;background:rgba(0,194,255,.12);color:var(--agora-blue);margin-bottom:12px}
+  .tag.purple{background:rgba(196,111,251,.14);color:var(--agora-purple)}
+  .tag.amber{background:rgba(220,163,17,.14);color:var(--warning)}
+
+  /* diagram */
+  .flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:40px;align-items:stretch}
+  .node{background:var(--agora-off-black);border:1px solid var(--n2);border-radius:14px;padding:16px 16px 14px;position:relative}
+  .node b{display:block;font-size:14px;margin-bottom:6px}
+  .node small{color:var(--agora-gray);font-size:12.5px;line-height:1.35;display:block}
+  .node.jev{border-color:rgba(196,111,251,.55);box-shadow:0 0 0 1px rgba(196,111,251,.15) inset}
+  .node.agora{border-color:rgba(0,194,255,.55)}
+  .node::after{content:"→";position:absolute;right:-13px;top:50%;transform:translateY(-50%);color:var(--n4);font-size:16px}
+  .node:last-child::after{content:""}
+  .legend{display:flex;gap:18px;margin-top:16px;font-size:12.5px;color:var(--agora-gray)}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+
+  /* table */
+  table{width:100%;border-collapse:collapse;margin-top:28px;font-size:14.5px}
+  th,td{padding:12px 12px;text-align:left;border-bottom:1px solid var(--n1);vertical-align:top}
+  th{color:var(--agora-gray);font-weight:500;font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+  td.num{font-family:var(--mono);font-size:13px;color:var(--agora-cyan);white-space:nowrap}
+  .ok{color:var(--success)} .no{color:var(--danger)} .hold{color:var(--warning)}
+
+  /* code */
+  pre{background:var(--agora-off-black);border:1px solid var(--n1);border-radius:14px;padding:18px 20px;overflow:auto;font-family:var(--mono);font-size:12.5px;line-height:1.55;color:#D6D6D6;margin:22px 0 0}
+  pre .k{color:var(--agora-blue)} pre .s{color:var(--agora-cyan)} pre .c{color:var(--n4)} pre .p{color:var(--agora-purple)}
+
+  /* score bar demo */
+  .bar{position:relative;height:8px;border-radius:99px;background:var(--n1);margin-top:10px;overflow:visible}
+  .bar>span{display:block;height:100%;border-radius:99px;background:var(--agora-blue);width:0;transition:width 1.2s var(--ease)}
+  .bar>i{position:absolute;top:-4px;width:2px;height:16px;background:rgba(252,249,248,.6);border-radius:2px}
+  .stat{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px}
+  .stat b{font-family:var(--mono);font-size:22px;color:var(--agora-blue)}
+
+  /* cost */
+  .big{font-family:var(--mono);font-size:clamp(34px,4.5vw,56px);color:var(--agora-blue);line-height:1}
+  .big small{font-size:14px;color:var(--agora-gray);font-family:var(--font);display:block;margin-top:8px}
+
+  footer{padding:40px clamp(20px,6vw,96px);border-top:1px solid var(--n1);display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;color:var(--agora-gray);font-size:13px}
+  footer img{height:18px;opacity:.9}
+  @media (max-width:720px){.node::after{content:""} section{min-height:auto}}
+</style>
+</head>
+<body>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="aura"></div>
+  <div class="wrap">
+    <div class="brand rise"><img src="agora-wordmark-white.svg" alt="agora" /><span>Conversational AI Engine × TypeSafe Jev</span></div>
+    <p class="kicker rise d1">Jev VAD</p>
+    <h1 class="rise d1">Your VAD.<br/>Not the server's.</h1>
+    <p class="lede rise d2">Agora's turn detection switched off. <em>Open fast, decide late</em>: a 110 ms acoustic gate opens the turn, then Jev decides everything from the live STT text — is the user done, are they even talking to the agent, is that a real interruption or an “uh‑huh” — and pushes <span class="mono">manualSOS</span>, <span class="mono">manualEOS</span>, <span class="mono">interrupt</span>.</p>
+    <div class="cta rise d3">
+      <a class="btn primary" href="#how">How it works</a>
+      <a class="btn ghost" href="#cost">Cost per turn</a>
+    </div>
+    <div class="live rise d3"><i></i> live demo · Deepgram STT · OpenAI · MiniMax TTS · Jev · tune every knob mid‑call</div>
+  </div>
+</section>
+
+<!-- WHY -->
+<section>
+  <div class="wrap">
+    <p class="kicker">Why</p>
+    <h2>Silence is not the end of a turn.</h2>
+    <p class="lede">Server VADs fire on a pause. People pause mid‑thought all the time. Jev reads the transcript with the assistant's last question in front of it and answers a different question: <em>has this person handed me the floor?</em></p>
+    <div class="grid g3">
+      <div class="card"><span class="tag">silence VAD</span><h3>“Yeah… <span class="muted">mmm</span> I'm thinking about it.”</h3><p>Fires after <em>yeah</em>. Cuts the user off. The hum never reaches the STT, so a transcript‑based timer thinks the user went quiet.</p></div>
+      <div class="card"><span class="tag purple">Jev VAD</span><h3>Same sentence.</h3><p>Jev scores “Yeah.” 0.95 complete — but we require the <em>mic</em> to be quiet first, and the hum keeps the mic clock running. Then “I'm thinking about it” scores holding‑floor 0.80 → patient mode, 12 s cap.</p></div>
+      <div class="card"><span class="tag">control</span><h3>Two things a silence VAD can't do.</h3><p><em>Addressee detection</em>: “hey Mark, dinner's ready” opens a turn but never reaches the LLM. <em>Backchannel rejection</em>: “uh‑huh”, “right” while the agent talks don't cut it off; “wait, stop” does. Every knob is tunable live from the call.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- HOW -->
+<section id="how">
+  <div class="wrap">
+    <p class="kicker">Architecture</p>
+    <h2>Open fast, decide late.</h2>
+    <div class="flow">
+      <div class="node"><b>Acoustic gate</b><small>Web Audio analyser. Noise‑floor tracking, SNR gate, 110 ms hold, drops single impulsive bursts. Stricter + refractory while the agent talks. Mic‑based silence clock.</small></div>
+      <div class="node agora"><b>manualSOS</b><small>Immediately. No Jev in the audio path — the STT is the speech/non‑speech classifier (a cough yields no text).</small></div>
+      <div class="node"><b>Turn state machine</b><small>Pure <span class="mono">dispatch(ctx, event, config)</span>. armed → open_empty → open_text → judging → waiting / confirming / hold → ending. Empty turns never EoS.</small></div>
+      <div class="node jev"><b>Jev · one call, four nouls</b><small>turn_complete · holding_floor · addressed_to_agent · taking_floor. Text + history + assistant's last message + trajectory + mic silence + ASR finality.</small></div>
+      <div class="node agora"><b>manualEOS / interrupt / hold</b><small>Complete & addressed & mic quiet → EoS. Side‑talk or backchannel → hold. Agent talking & taking_floor → interrupt.</small></div>
+    </div>
+    <div class="legend"><span><i style="background:var(--agora-purple)"></i>Jev judgment</span><span><i style="background:var(--agora-blue)"></i>Agora RTM signal</span><span><i style="background:var(--n3)"></i>client</span></div>
+
+    <div class="grid g2" style="margin-top:28px">
+      <div class="card">
+        <h3>Agora configuration</h3>
+<pre><span class="k">turn_detection</span> = {
+  <span class="s">"mode"</span>: <span class="s">"default"</span>,
+  <span class="s">"config"</span>: {
+    <span class="s">"start_of_speech"</span>: {<span class="s">"mode"</span>: <span class="s">"manual"</span>},
+    <span class="s">"end_of_speech"</span>:   {<span class="s">"mode"</span>: <span class="s">"manual"</span>},
+  },
+}
+<span class="k">interruption</span> = {<span class="s">"enable"</span>: <span class="p">False</span>,
+                <span class="s">"disabled_config"</span>: {<span class="s">"strategy"</span>: <span class="s">"append"</span>}}
+<span class="k">parameters</span>   = {<span class="s">"data_channel"</span>: <span class="s">"rtm"</span>,
+                <span class="s">"silence_config"</span>: {<span class="s">"timeout_ms"</span>: <span class="p">0</span>}}
+<span class="c"># Agora owns no timing decision after this.</span></pre>
+      </div>
+      <div class="card">
+        <h3>What Jev sees (one call)</h3>
+<pre>{
+  <span class="s">"setting"</span>: <span class="c">"Voice call between a person and Ada…"</span>,
+  <span class="s">"transcript_notes"</span>: <span class="c">"Deepgram partial. Auto‑punctuation ≠ done…"</span>,
+  <span class="s">"conversation_history"</span>: [{role, text} × 6],
+  <span class="s">"assistant_last_message"</span>: <span class="s">"Which platform are you on?"</span>,
+  <span class="s">"current_user_transcript"</span>: <span class="s">"Web and mobile."</span>,
+  <span class="s">"transcript_trajectory"</span>: [{<span class="s">"Web"</span>, 900ms}, {<span class="s">"Web and"</span>, 500ms}],
+  <span class="s">"turn_elapsed_ms"</span>: <span class="p">1400</span>,
+  <span class="s">"silence_since_last_word_ms"</span>: <span class="p">800</span>,  <span class="c">← from the mic, not the text</span>
+  <span class="s">"asr_final"</span>: <span class="p">true</span>, <span class="s">"stable_word_ratio"</span>: <span class="p">1.0</span>,
+  <span class="s">"assistant_state"</span>: <span class="s">"speaking"</span>, <span class="s">"assistant_current_speech"</span>: <span class="s">"…"</span>
+}</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SOS -->
+<section>
+  <div class="wrap">
+    <p class="kicker">Start of speech</p>
+    <h2>Why not judge the audio?</h2>
+    <p class="lede">v1 asked Jev to classify a 220 ms window of 16 acoustic features before opening. But <span class="mono">manualSOS</span> gates what the STT hears: hold + Jev + RTM clipped the first word of every utterance. And the STT already is a superb speech/non‑speech classifier — coughs, chairs, keyboards produce no text. So the gate opens in 110 ms and Jev works where it is strong: text in context.</p>
+    <table>
+      <thead><tr><th>spike scenario <span class="muted">(headless Chromium, WAV as microphone)</span></th><th>observed</th><th>consequence</th></tr></thead>
+      <tbody>
+        <tr><td><span class="mono">manualSOS</span> → 3 s silence → <span class="mono">manualEOS</span>, empty ASR</td><td class="no">LLM runs: “It looks like your message didn't come through.”</td><td>Never EoS an empty turn.</td></tr>
+        <tr><td><span class="mono">manualSOS</span> → silence, wait for server auto‑EoS</td><td class="ok">No auto‑close in 120 s, no reply, agent stays.</td><td>A false open is harmless. Leave it open.</td></tr>
+        <tr><td>Gate on “Hey Mark, dinner is ready in five minutes…”</td><td class="ok">Opened at 114 ms · addressed_to_agent 0.03 → hold · no reply in 110 s.</td><td>Side‑talk is withheld from the LLM.</td></tr>
+        <tr><td>“uh‑huh” then “wait, wait, stop, what is Agora?” while the agent answers</td><td class="ok">taking_floor 0.03 → hold · “Wait.” 0.86 → interrupt · turn answered.</td><td>Backchannels don't cut the agent off; real interruptions do.</td></tr>
+        <tr><td>“Can you explain in detail, step by step, how…” through the gate</td><td class="ok">First partial: “Can”.</td><td>No first‑word clipping.</td></tr>
+      </tbody>
+    </table>
+    <div class="grid g2">
+      <div class="card"><span class="tag">two‑stage barge‑in</span><h3>Open on sound, interrupt on meaning.</h3><p>An onset during agent speech only calls <span class="mono">manualSOS</span> (stricter echo gate, 350 ms refractory). When words arrive, Jev's <span class="mono">taking_floor</span> decides — with the agent's in‑progress sentence as context — whether this is a floor grab or a listener's “right, okay”. Only then <span class="mono">interrupt()</span>.</p></div>
+      <div class="card"><span class="tag purple">addressee</span><h3>Who is this for?</h3><p><span class="mono">addressed_to_agent</span> reads the utterance against the assistant's last message. A reply that fits is addressed even if vague; “hey Mark”, “dinner's ready”, answering a question the agent never asked point away. Mixed turns are judged by their most recent part. Below threshold → hold: the turn stays open, nothing is sent.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- EOS -->
+<section>
+  <div class="wrap">
+    <p class="kicker">End of speech</p>
+    <h2>Context flips the answer.</h2>
+    <p class="lede">Same words, different verdict — because Jev knows what the assistant just asked, how the text has been growing, and how long the mic has actually been quiet. Jev is text‑blind: the prompt says so explicitly, and every acoustic fact arrives as a number the client measured.</p>
+    <table>
+      <thead><tr><th>STT text</th><th>context</th><th>complete</th><th>holding</th><th>action</th></tr></thead>
+      <tbody>
+        <tr><td>“Web, React.”</td><td class="muted">agent asked “web or mobile?”</td><td class="num ok">0.91</td><td class="num">—</td><td class="ok">EoS after ~450 ms mic quiet</td></tr>
+        <tr><td>“Web, React.”</td><td class="muted">no question context</td><td class="num">0.42</td><td class="num">—</td><td class="hold">wait</td></tr>
+        <tr><td>“I don't know.”</td><td class="muted">agent asked a question</td><td class="num ok">0.95</td><td class="num">0.14</td><td class="ok">EoS</td></tr>
+        <tr><td>“Okay. But I have a question.”</td><td class="muted">—</td><td class="num no">0.05</td><td class="num">—</td><td class="hold">wait (lead‑in)</td></tr>
+        <tr><td>“So the thing is.”</td><td class="muted">ASR inserted the period</td><td class="num no">0.07</td><td class="num">0.23</td><td class="hold">wait</td></tr>
+        <tr><td>“Yeah. I'm thinking about it.”</td><td class="muted">—</td><td class="num">0.61</td><td class="num hold">0.70</td><td class="hold">patient mode · 12 s cap</td></tr>
+        <tr><td>“Hmm.”</td><td class="muted">ASR rendered the hum</td><td class="num">0.25</td><td class="num hold">0.79</td><td class="hold">patient mode</td></tr>
+        <tr><td>“Web and mobile.”</td><td class="muted">text grew 250 ms ago</td><td class="num">0.78</td><td class="num">—</td><td class="ok">EoS, longer quiet confirm</td></tr>
+        <tr><td>“Web and mobile.”</td><td class="muted">static 1.5 s, mic quiet 1.5 s</td><td class="num ok">0.90</td><td class="num">—</td><td class="ok">EoS</td></tr>
+      </tbody>
+    </table>
+
+    <div class="grid g2">
+      <div class="card">
+        <h3>Decision loop</h3>
+<pre>judgeResult
+├─ agent talking & taking_floor ≥ 0.5 → interrupt()
+├─ agent talking & taking_floor &lt; 0.5 → hold        <span class="c">backchannel</span>
+├─ addressed_to_agent &lt; 0.5          → hold        <span class="c">side‑talk, no EoS</span>
+├─ complete ≥ 0.72
+│    └─ wait until mic quiet ≥ confirm(score)   <span class="c">350–1000 ms</span>
+│         └─ manualEOS
+└─ not yet
+     ├─ mic quiet ≥ cap → manualEOS             <span class="c">5 s · 12 s if holding ≥ 0.5</span>
+     └─ wait(score)                              <span class="c">700–2500 ms</span>
+          └─ judge(text, silence_ms)             <span class="c">only once the mic really was quiet</span>
+<span class="c">new STT text at any point supersedes the loop · empty turns never EoS</span></pre>
+      </div>
+      <div class="card">
+        <h3>Live panel + live tuning</h3>
+        <p>Four score bars (complete · to agent · holding floor · interrupting) with threshold markers, machine phase, hold reason, interrupted chip, running token cost. A <b>Tune</b> drawer exposes every knob — gate hold and SNR factors, debounce, confirm/re‑check windows, silence caps, all three Jev thresholds, side‑talk hold and semantic barge‑in toggles — applied on the next event and persisted in the browser.</p>
+        <div class="stat"><span class="muted">turn complete · threshold 72%</span><b id="demo-pct">0%</b></div>
+        <div class="bar"><span id="demo-bar"></span><i style="left:72%"></i></div>
+        <p class="mono muted" style="margin-top:12px">cost: 5 calls · 10,885 tok (10,590 in / 295 out) · last: 2,178 tok · 275ms</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- COST -->
+<section id="cost">
+  <div class="wrap">
+    <p class="kicker">Cost</p>
+    <h2>What a turn costs in Jev tokens.</h2>
+    <p class="lede">Measured on this prompt set. Usage is returned by the SDK on every call and surfaced in the panel and the backend log. No Jev call at SoS any more, and none for false opens.</p>
+    <div class="grid g3">
+      <div class="card"><span class="tag">judgeTurn · agent idle · 3 nouls</span><div class="big">~2.2k<small>tokens · ~2,100 in / ~57 out · p50 275 ms</small></div></div>
+      <div class="card"><span class="tag purple">judgeTurn · agent talking · 4 nouls</span><div class="big">~2.5k<small>tokens · ~2,450 in / ~74 out · p50 300 ms</small></div></div>
+      <div class="card"><span class="tag amber">per user turn</span><div class="big">7–13k<small>3–6 judgments (partials + silence re‑checks)</small></div></div>
+    </div>
+    <div class="grid g2">
+      <div class="card"><h3>Where the tokens go</h3><p>~1.8k of every request is fixed: four sets of instructions and the EoS worked examples. The variable part — history, trajectory, timing — is a few hundred. Output is tiny; Jev returns probabilities, not prose.</p></div>
+      <div class="card"><h3>Levers</h3><p>Raise <em>judge debounce</em> (fewer partial judgments) · cap history at 4 turns · raise <em>re‑check min</em> so fewer silence re‑checks fire. All three live in the Tune drawer.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- LIMITS -->
+<section>
+  <div class="wrap">
+    <p class="kicker">Honest limits</p>
+    <h2>What it doesn't solve.</h2>
+    <div class="grid g2">
+      <div class="card"><h3>No way to discard a turn</h3><p>Side‑talk and backchannels stay in the open turn until the user addresses the agent; the LLM then sees both. Mitigated by the system prompt (“ignore parts meant for someone else”), not eliminated.</p></div>
+      <div class="card"><h3>Echo</h3><p>Browser AEC does most of the work; the stricter agent‑speaking gate and the semantic stage‑2 check handle the rest. Loud speakers can still leak transcribable words.</p></div>
+      <div class="card"><h3>Text‑blind to prosody</h3><p>A rising “yeah?” and a flat “yeah.” are identical to Jev. The mic‑quiet confirmation window is the mitigation, not a fix.</p></div>
+      <div class="card"><h3>Single speaker</h3><p>No diarisation. Whoever is at the mic is “the user”; addressee detection is semantic, not acoustic.</p></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <img src="agora-wordmark-white.svg" alt="agora" />
+  <span>Jev VAD · Agora Conversational AI Engine · TypeSafe Jev · Next.js 16 · FastAPI · <a href="../../README.md">technical README</a></span>
+</footer>
+
+<script>
+  // Score bar demo: animate to a value once it scrolls into view.
+  const bar = document.getElementById('demo-bar'), pct = document.getElementById('demo-pct');
+  const io = new IntersectionObserver((es)=>{ es.forEach(e=>{ if(e.isIntersecting){ bar.style.width='90%'; pct.textContent='90%'; io.disconnect(); } }); },{threshold:.4});
+  io.observe(bar);
+</script>
+</body>
+</html>
