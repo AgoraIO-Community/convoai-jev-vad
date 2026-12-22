@@ -10,6 +10,11 @@ interrupting or just saying "uh‑huh".
 Agora is reduced to a pipe (RTC + STT + LLM + TTS). The app tells it exactly when a user turn
 starts (`manualSOS`), when it ends (`manualEOS`), and when to stop talking (`interrupt`).
 
+The backend uses the V3 Platform API (`agora-agents==3.0.0b1`, `https://agents.api.agora.io`).
+
+> Looking for the V2 engine version? See the `v2` branch, or run
+> `agora init --engine-version 2` with the Agora CLI.
+
 ```
  mic ──▶ SNR gate (~110 ms, drops single impulsive bursts) ──▶ manualSOS
                                                                   │
@@ -54,31 +59,34 @@ So the gate opens immediately and Jev works where it is strong: text in conversa
 |---|---|---|
 | Acoustic gate | `web/src/lib/mic-energy.ts` | Web Audio analyser. Tracks a noise floor, gates on SNR, nominates after 110 ms of sustained energy. Drops obvious single impulsive bursts locally. Stricter gate + 350 ms refractory while the agent talks (TTS echo). Exposes `quietForMs()` — a mic‑based silence clock that runs even while a turn is open. |
 | Turn state machine | `web/src/lib/turn-machine.ts` | Pure, framework‑free. `dispatch(ctx, event, config) → {ctx, effects}`. Phases: `armed → opening → open_empty → open_text → judging → waiting / confirming / hold → ending`. Unit‑testable without a browser. |
-| Controller | `web/src/hooks/useTurnController.ts` | Hosts the machine: timers, the mic gate, `/api/judgeTurn`, and `manualSOS` / `manualEOS` / `interrupt` via `agora-agent-client-toolkit`. Exposes `window.__jevvad` for diagnostics. |
+| Controller | `web/src/hooks/useTurnController.ts` | Hosts the machine: timers, the mic gate, `/api/judgeTurn`, `manualSOS` / `manualEOS` via `agora-agent-client-toolkit`, and barge-in `interrupt` over RTM plus `/api/interruptAgent`. Exposes `window.__jevvad` for diagnostics. |
 | Live config | `web/src/lib/vad-config.ts` · `VadConfigPanel.tsx` | Every knob is runtime‑tunable from the **Tune** drawer during a call; persisted in `localStorage`. Jev thresholds ride along with each `judgeTurn` request, so no server restart. |
 | Jev judgment | `server/src/jev_eos.py` | One TypeSafe `system_one` call with four nouls (see below). Returns nouls, thresholds and token usage. |
-| Agent config | `server/src/agent.py` | `start_of_speech.mode: manual`, `end_of_speech.mode: manual`, `interruption.enable: false`, `silence_config.timeout_ms: 0`, `audio_scenario: chorus`. |
+| Agent config | `server/src/agent.py` | `start_of_speech.type: manual`, `end_of_speech.type: manual`, `interruption: {mode: off, when_off: append}`, no `silence_config`, `audio_scenario: chorus`. `/interruptAgent` maps to the V3 session `:interrupt`. |
 | UI | `web/src/components/JevVadPanel.tsx` | Phase, four live score bars with threshold markers, hold reason, interrupted chip, per‑session token cost. |
 
 ### Agora configuration
 
 ```python
 turn_detection={
-    "mode": "default",
-    "config": {
-        "start_of_speech": {"mode": "manual"},
-        "end_of_speech":   {"mode": "manual"},
-    },
+    "start_of_speech": {"type": "manual"},
+    "end_of_speech":   {"type": "manual"},
+    "interruption":    {"mode": "off", "when_off": "append"},
 },
-interruption={"enable": False, "disabled_config": {"strategy": "append"}},
-parameters={"audio_scenario": "chorus", "data_channel": "rtm", "silence_config": {"timeout_ms": 0}, ...},
+# session: audio_scenario="chorus"; no silence_config (idle reminders stay off)
 ```
 
 - **manual SoS**: the server only counts audio toward a turn after `manualSOS`.
 - **manual EoS**: the turn is submitted to the LLM only on `manualEOS`.
-- **interruption disabled**: voice never stops the agent on its own; only our explicit
-  `interrupt()` does.
-- **silence timeout 0**: no "are you still there?" prompts — the server never owns idle time.
+- **interruption off (`when_off: append`)**: voice never stops the agent on its own;
+  only our explicit `interrupt()` does. The client sends it two ways at once: over RTM
+  (toolkit `interrupt`) and through `POST /api/interruptAgent { agentId }`, which calls
+  the V3 session `:interrupt`. The backend interrupts by session ID when another
+  instance started the session (serverless, restarts), and an interrupt while the
+  agent is silent is a no-op, so the barge-in lands if either path does.
+- **no silence config**: no "are you still there?" prompts — the server never owns idle
+  time. (V2 set `silence_config.timeout_ms: 0`; V3 sends no `silence_config` at all.)
+- RTM transcripts, agent state and metrics are always on for V3 RTC sessions.
 
 ### 1. Start of speech — the gate
 

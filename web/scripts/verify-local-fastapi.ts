@@ -186,6 +186,15 @@ async function main() {
       'POST /api/startAgent should return the agent id from FastAPI',
     )
 
+    const interruptResponse = await requestViaRewrite('/api/interruptAgent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agentId: 'fake-agent-9999' }),
+    })
+    const interruptBody = await getJson(interruptResponse)
+    assert(interruptResponse.status === 200, 'POST /api/interruptAgent should proxy to the FastAPI app')
+    assert(interruptBody.code === 0, 'POST /api/interruptAgent should preserve the FastAPI success payload')
+
     const stopResponse = await requestViaRewrite('/api/stopAgent', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

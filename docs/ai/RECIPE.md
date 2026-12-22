@@ -91,7 +91,7 @@ Do not recreate Agora ConvoAI integration from memory. Provider schemas, SDK bui
 - Exact managed-provider model names, VAD timing, voice IDs, and prompt text, as long as they remain documented extension points.
 - In-memory `Agent._sessions` implementation details; the stable behavior is start by channel/user and stop by returned `agent_id`.
 - Verification implementation internals under `web/scripts/`; the stable surface is the root script names and what they assert.
-- `agora-agents` SDK minor-version behavior; this recipe lower-bounds v2 but does not freeze every SDK field.
+- `agora-agents` SDK behavior; this recipe pins the V3 pre-release exactly (`agora-agents==3.0.0b1`). The V2 version lives on the `v2` branch.
 
 ## Related Progressive Disclosure Docs
 

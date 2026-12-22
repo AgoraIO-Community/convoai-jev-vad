@@ -324,6 +324,7 @@ export default function ConversationComponent({
 
   const turn = useTurnController({
     agentUID,
+    agentId: agoraData.agentId,
     localUid: String(client.uid ?? agoraData.uid),
     agentState,
     isAgentConnected,

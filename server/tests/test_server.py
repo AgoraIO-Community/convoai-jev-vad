@@ -36,10 +36,10 @@ def test_start_agent_calls_agent_and_returns_shape(client):
         "channel_name": "ch",
         "status": "started",
     }
-    assert client.fake_agent.started == [("ch", 111, 222, None)]
+    assert client.fake_agent.started == [("ch", 111, 222, {})]
 
 
-def test_start_agent_forwards_output_audio_codec(client):
+def test_start_agent_ignores_legacy_output_audio_codec(client):
     client.post(
         "/startAgent",
         json={
@@ -49,7 +49,8 @@ def test_start_agent_forwards_output_audio_codec(client):
             "parameters": {"output_audio_codec": "opus"},
         },
     )
-    assert client.fake_agent.started[-1] == ("ch", 111, 222, "opus")
+    # V3 has no output_audio_codec setting; the field is accepted and ignored.
+    assert client.fake_agent.started[-1] == ("ch", 111, 222, {})
 
 
 def test_stop_agent(client):
@@ -57,6 +58,13 @@ def test_stop_agent(client):
     assert response.status_code == 200
     assert response.json()["code"] == 0
     assert client.fake_agent.stopped == ["fake-agent-111"]
+
+
+def test_interrupt_agent(client):
+    response = client.post("/interruptAgent", json={"agentId": "fake-agent-111"})
+    assert response.status_code == 200
+    assert response.json()["code"] == 0
+    assert client.fake_agent.interrupted == ["fake-agent-111"]
 
 
 def test_value_error_maps_to_400(client, server_module):

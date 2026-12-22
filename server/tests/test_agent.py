@@ -57,10 +57,10 @@ def test_start_wires_managed_openai_and_returns_shape(fake_env, monkeypatch):
         "status": "started",
     }
     # The LLM stage is the managed OpenAI vendor (gpt-4o-mini), NOT CustomLLM.
-    assert captured["llm"]["url"] == "https://api.openai.com/v1/chat/completions"
     assert captured["llm"]["params"]["model"] == "gpt-4o-mini"
     assert captured["llm"]["style"] == "openai"
-    assert "vendor" not in captured["llm"]  # managed OpenAI has no custom vendor key
+    assert captured["llm"]["vendor"] == "openai"
+    assert "api_key" not in captured["llm"]  # managed: no BYO key
     assert captured["channel"] == "ch"
     assert captured["remote_uids"] == ["222"]
 

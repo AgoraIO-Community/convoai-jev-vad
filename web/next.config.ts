@@ -35,6 +35,10 @@ const nextConfig: NextConfig = {
         destination: `${backendUrl}/stopAgent`,
       },
       {
+        source: '/api/interruptAgent',
+        destination: `${backendUrl}/interruptAgent`,
+      },
+      {
         source: '/api/judgeTurn',
         destination: `${backendUrl}/judgeTurn`,
       },

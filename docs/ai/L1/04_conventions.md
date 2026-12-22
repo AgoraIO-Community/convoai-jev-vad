@@ -33,7 +33,7 @@ There is **no ESLint config file** in `web/` — Biome is the only TS/JS linter.
 | `StartAgentRequest`      | `server/src/server.py` | `channelName`, `rtcUid`, `userUid`, optional `parameters` |
 | `StopAgentRequest`       | `server/src/server.py` | `agentId`                                    |
 
-`StartAgentRequest.parameters` is optional — `server.py` only reads `output_audio_codec` from it.
+`StartAgentRequest.parameters` is optional and ignored — kept so older clients that send `output_audio_codec` still work; V3 has no such setting.
 
 ## JSON Contract Style
 

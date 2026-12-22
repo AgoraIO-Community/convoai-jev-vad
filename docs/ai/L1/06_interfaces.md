@@ -11,10 +11,11 @@
 | `/get_config`  | GET    | Query: optional `channel`, optional `uid`                                            | `{ "code": 0, "msg": "success", "data": { app_id, token, uid, channel_name, agent_uid } }`   | `500` if `agent is None`; exceptions via `_to_http_error`        |
 | `/startAgent`  | POST   | JSON `StartAgentRequest`: `channelName`, `rtcUid`, `userUid`, optional `parameters`  | `{ "code": 0, "msg": "success", "data": { agent_id, channel_name, status } }`                | `400` validation (`ValueError`); `500` runtime / generic        |
 | `/stopAgent`   | POST   | JSON `StopAgentRequest`: `agentId`                                                   | `{ "code": 0, "msg": "success" }`                                                            | Same shape                                                       |
+| `/interruptAgent` | POST | JSON `InterruptAgentRequest`: `agentId`                                             | `{ "code": 0, "msg": "success" }` (V3 session `:interrupt`)                                  | `400` for an unknown session                                     |
 
 CORS middleware: `allow_origins=["*"]`, `allow_credentials=True`.
 
-`StartAgentRequest.parameters` is optional — the handler only reads `output_audio_codec` from it today.
+`StartAgentRequest.parameters` is optional and ignored — it is accepted so older clients that send `output_audio_codec` keep working; V3 has no such setting. Channel names are limited to 64 UTF-8 bytes and UIDs to 2147483647.
 
 `get_config` treats missing, zero, and negative UIDs as "generate a random user UID" and returns the generated value. This keeps the single RTC+RTM token usable for RTM, where `0` is not a valid login subject.
 
@@ -27,6 +28,7 @@ CORS middleware: `allow_origins=["*"]`, `allow_credentials=True`.
 | `/api/get_config`  | `${AGENT_BACKEND_URL}/get_config`             |
 | `/api/startAgent`  | `${AGENT_BACKEND_URL}/startAgent`             |
 | `/api/stopAgent`   | `${AGENT_BACKEND_URL}/stopAgent`              |
+| `/api/interruptAgent` | `${AGENT_BACKEND_URL}/interruptAgent`      |
 
 `verify-api-contracts.ts` asserts that no `web/app/api/**/route.ts` files exist. Adding one would create a competing handler in front of the rewrite — don't.
 
@@ -51,7 +53,7 @@ CORS middleware: `allow_origins=["*"]`, `allow_credentials=True`.
   "msg": "success",
   "data": {
     "app_id": "string",
-    "token": "string",          // built by generate_convo_ai_token, token_expire=3600
+    "token": "string",          // built by generate_client_token, token_expire=3600
     "uid": "string",            // serialized number
     "channel_name": "string",
     "agent_uid": "string"
@@ -59,7 +61,7 @@ CORS middleware: `allow_origins=["*"]`, `allow_credentials=True`.
 }
 ```
 
-The same token grants RTC and RTM privileges.
+The same token grants RTC and RTM privileges. It cannot call the Conversational AI REST API.
 
 ## Managed Agent Payload
 
@@ -70,18 +72,17 @@ agent = (
     AgoraAgent(...)
     .with_stt(DeepgramSTT(model="nova-3", language="en"))
     .with_llm(OpenAI(model="gpt-4o-mini", ...))
-    .with_tts(MiniMaxTTS(model="speech_2_6_turbo",
+    .with_tts(MiniMaxTTS(model="speech-2.6-turbo",
                           voice_id="English_captivating_female1"))
 )
 
 session = agora_agent.create_async_session(
-    client=self.client,
     channel=channel_name,
     agent_uid=str(agent_uid),
     remote_uids=[str(user_uid)],
-    enable_string_uid=False,
     idle_timeout=30,
-    expires_in=3600,
+    max_duration=3600,
+    audio_scenario="chorus",
 )
 agent_id = await session.start()
 ```
