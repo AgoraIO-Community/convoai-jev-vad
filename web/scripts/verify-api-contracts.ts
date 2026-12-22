@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 
 import nextConfig from '../next.config'
-import { getConfig, startAgent, stopAgent } from '../src/services/api'
+import { getConfig, interruptAgent, startAgent, stopAgent } from '../src/services/api'
 
 type Rewrite = {
   source: string
@@ -66,6 +66,13 @@ async function verifyRewriteContract() {
         (rewrite) => rewrite.source === '/api/stopAgent' && rewrite.destination === 'http://localhost:8000/stopAgent',
       ),
       'next.config.ts should rewrite /api/stopAgent to /stopAgent on the Python backend',
+    )
+    assert(
+      rewrites.some(
+        (rewrite) =>
+          rewrite.source === '/api/interruptAgent' && rewrite.destination === 'http://localhost:8000/interruptAgent',
+      ),
+      'next.config.ts should rewrite /api/interruptAgent to /interruptAgent on the Python backend',
     )
   } finally {
     if (originalBackendUrl) {
@@ -144,6 +151,13 @@ async function verifyApiClientRequests() {
       })
     }
 
+    if (url.pathname === '/api/interruptAgent') {
+      assert(init?.method === 'POST', 'POST /api/interruptAgent should use POST')
+      const body = getRequestBody(init)
+      assert(body.agentId === 'mock-agent-id', 'POST /api/interruptAgent should include agentId')
+      return Response.json({ code: 0, msg: 'success' })
+    }
+
     if (url.pathname === '/api/stopAgent') {
       assert(init?.method === 'POST', 'POST /api/stopAgent should use POST')
       const body = getRequestBody(init)
@@ -161,10 +175,12 @@ async function verifyApiClientRequests() {
     const agentId = await startAgent('test-channel', 9999, 1234)
     assert(agentId === 'mock-agent-id', 'POST /api/startAgent should return the agent id')
 
+    await interruptAgent(agentId)
     await stopAgent(agentId)
 
     assert(
-      JSON.stringify(seenPaths) === JSON.stringify(['/api/get_config', '/api/startAgent', '/api/stopAgent']),
+      JSON.stringify(seenPaths) ===
+        JSON.stringify(['/api/get_config', '/api/startAgent', '/api/interruptAgent', '/api/stopAgent']),
       'API client should call the unversioned /api paths',
     )
   } finally {

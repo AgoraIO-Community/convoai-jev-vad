@@ -39,7 +39,7 @@ web/                      # Next.js 16 app (workspace member)
       conversation.ts     # Transcript normalization + visualizer mapping
       utils.ts            # cn() (clsx + tailwind-merge)
     services/
-      api.ts              # getConfig / startAgent / stopAgent fetch helpers
+      api.ts              # getConfig / startAgent / stopAgent / interruptAgent fetch helpers
     types/
       conversation.ts     # AgoraTokenData, AgoraRenewalTokens, ConversationComponentProps
     index.css             # Tailwind layers + theme variables
@@ -72,7 +72,7 @@ server/                   # Python FastAPI backend
 | --------------------------------------------------- | ------------------------------------------------------------------------ |
 | `package.json` (root)                               | `concurrently`-driven dev orchestration; every workflow script.          |
 | `web/next.config.ts`                                | Rewrites `/api/*` to `${AGENT_BACKEND_URL}/...` when env is set.         |
-| `web/src/services/api.ts`                           | Browser API client: `getConfig`, `startAgent`, `stopAgent`.              |
+| `web/src/services/api.ts`                           | Browser API client: `getConfig`, `startAgent`, `stopAgent`, `interruptAgent`. |
 | `web/src/components/LandingPage.tsx`                | Session bootstrap, RTM login, renewal handler, provider wiring.          |
 | `web/src/components/ConversationComponent.tsx`      | RTC join, `AgoraVoiceAI` init, transcript/state/metrics, mic UI.         |
 | `web/src/lib/conversation.ts`                       | `normalizeTranscript` (uid `"0"` remap), visualizer state mapping.       |

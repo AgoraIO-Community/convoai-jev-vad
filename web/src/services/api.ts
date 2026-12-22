@@ -73,6 +73,26 @@ export async function stopAgent(agentId: string): Promise<void> {
   }
 }
 
+/**
+ * Interrupt the agent through the backend (V3 `POST /sessions/{id}:interrupt`).
+ * Works on any backend instance: the server falls back to the session ID when it
+ * did not start the session itself.
+ */
+export async function interruptAgent(agentId: string): Promise<void> {
+  if (!agentId) throw new Error('agentId is required')
+
+  const response = await fetch(`${API_BASE_URL}/interruptAgent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ agentId }),
+  })
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}))
+    throw new Error((error as { detail?: string }).detail || `HTTP ${response.status}`)
+  }
+}
+
 export type JevUsage = {
   input_tokens: number | null
   output_tokens: number | null

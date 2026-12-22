@@ -24,7 +24,7 @@ import {
   isAgentBusy,
 } from '@/lib/turn-machine'
 import { type VadConfig, getConfig, subscribeConfig } from '@/lib/vad-config'
-import { type ClientLogEntry, type JevUsage, judgeTurn, postClientLog } from '@/services/api'
+import { type ClientLogEntry, type JevUsage, interruptAgent, judgeTurn, postClientLog } from '@/services/api'
 import {
   type AgentState,
   type AgentTranscription,
@@ -57,6 +57,8 @@ type TranscriptItem = TranscriptHelperItem<Partial<UserTranscription | AgentTran
 
 type Params = {
   agentUID: string
+  /** V3 agent session ID from /startAgent, used for the REST interrupt. */
+  agentId?: string
   localUid: string
   agentState: AgentState | null
   isAgentConnected: boolean
@@ -94,7 +96,15 @@ function toView(ctx: TurnContext): TurnView {
  * Hosts the pure turn machine: owns timers, the mic gate, the Jev call and the
  * Agora manualSOS / manualEOS / interrupt side effects.
  */
-export function useTurnController({ agentUID, localUid, agentState, isAgentConnected, micTrack, transcript }: Params) {
+export function useTurnController({
+  agentUID,
+  agentId,
+  localUid,
+  agentState,
+  isAgentConnected,
+  micTrack,
+  transcript,
+}: Params) {
   const ctxRef = useRef<TurnContext>(initialContext())
   const [view, setView] = useState<TurnView>(() => toView(ctxRef.current))
   const [cost, setCost] = useState<JevCost>({
@@ -114,9 +124,29 @@ export function useTurnController({ agentUID, localUid, agentState, isAgentConne
   const transcriptRef = useRef<TranscriptItem[]>(transcript)
   const debugLogRef = useRef<DebugEntry[]>([])
   const agentUIDRef = useRef(agentUID)
+  const agentIdRef = useRef(agentId)
   const localUidRef = useRef(localUid)
   agentUIDRef.current = agentUID
+  agentIdRef.current = agentId
   localUidRef.current = localUid
+
+  // Barge-in. Interruption is off on the server, so this explicit interrupt is
+  // the only way to cut the agent off. Send it both ways at once: the V3 REST
+  // interrupt through the backend (works on any backend instance) and the
+  // toolkit's RTM interrupt (shorter path). A second interrupt is a no-op when
+  // the agent is already silent, so this succeeds if either path succeeds.
+  const interruptNow = useCallback(async (): Promise<void> => {
+    const id = agentIdRef.current
+    const [rest, rtm] = await Promise.allSettled([
+      id ? interruptAgent(id) : Promise.reject(new Error('no agent session ID')),
+      AgoraVoiceAI.getInstance().interrupt(agentUIDRef.current),
+    ])
+    if (rest.status === 'rejected' && rtm.status === 'rejected') {
+      const reason = (r: unknown) => (r instanceof Error ? r.message : String(r))
+      throw new Error(`interrupt failed: REST ${reason(rest.reason)}; RTM ${reason(rtm.reason)}`)
+    }
+    if (rest.status === 'rejected') console.warn('[JevVAD] REST interrupt failed; RTM interrupt sent:', rest.reason)
+  }, [])
 
   const addUsage = useCallback((usage?: JevUsage) => {
     if (!usage) return
@@ -236,9 +266,7 @@ export function useTurnController({ agentUID, localUid, agentState, isAgentConne
           }
           case 'interrupt': {
             debug('interrupt', { text: ctxRef.current.text })
-            void AgoraVoiceAI.getInstance()
-              .interrupt(agentUIDRef.current)
-              .catch((err: unknown) => console.warn('[JevVAD] interrupt failed:', err))
+            void interruptNow().catch((err: unknown) => console.warn('[JevVAD] interrupt failed:', err))
             break
           }
           case 'judge': {
@@ -297,7 +325,7 @@ export function useTurnController({ agentUID, localUid, agentState, isAgentConne
         }
       }
     },
-    [addUsage, clearTimers, debug, quietFor],
+    [addUsage, clearTimers, debug, interruptNow, quietFor],
   )
 
   const send = useCallback(
@@ -424,14 +452,14 @@ export function useTurnController({ agentUID, localUid, agentState, isAgentConne
     window.__jevvad = {
       sos: () => AgoraVoiceAI.getInstance().manualSOS(agentUIDRef.current),
       eos: () => AgoraVoiceAI.getInstance().manualEOS(agentUIDRef.current),
-      interrupt: () => AgoraVoiceAI.getInstance().interrupt(agentUIDRef.current),
+      interrupt: interruptNow,
       state: () => ctxRef.current,
       log: debugLogRef.current,
     }
     return () => {
       window.__jevvad = undefined
     }
-  }, [])
+  }, [interruptNow])
 
   return { view, cost, config, onUserManualSos, onUserManualEos, onAgentManualEos }
 }

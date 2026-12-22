@@ -8,7 +8,7 @@ import logging
 import os
 from typing import Any, Dict
 
-from agora_agent import AsyncAgora
+from agora_agent import AsyncAgora, V3ApiError
 from agora_agent.agentkit import Agent as AgoraAgent
 from agora_agent.agentkit.vendors import DeepgramSTT, MiniMaxTTS, OpenAI
 
@@ -251,12 +251,20 @@ class Agent:
 
         Server-side twin of the client's RTM interrupt: with interruption off,
         speech never stops the agent, so an explicit interrupt is the only way
-        to barge in.
+        to barge in. Sessions this process did not start are interrupted by ID.
         """
         if not agent_id or not str(agent_id).strip():
             raise ValueError("agent_id is required and cannot be empty")
         session = self._sessions.get(agent_id)
-        if not session:
-            raise ValueError(f"No active session for agent_id={agent_id}")
-        await session.interrupt()
+        if session:
+            await session.interrupt()
+        else:
+            # Not started by this process, for example another serverless
+            # instance or a cold start: interrupt by session ID, like stop().
+            try:
+                await self.client.sessions.interrupt(agent_session_id=agent_id)
+            except V3ApiError as exc:
+                if exc.status_code == 404:
+                    raise ValueError(f"No active session for agent_id={agent_id}") from exc
+                raise
         logger.info("Interrupted Agora agent agent_id=%s", agent_id)

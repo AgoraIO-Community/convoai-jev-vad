@@ -217,18 +217,76 @@ def test_interrupt_calls_v3_session_interrupt(fake_env, monkeypatch):
     assert (method, url) == ("POST", f"{SESSIONS_URL}/session-id:interrupt")
 
 
-@pytest.mark.parametrize("agent_id", ["", "unknown"])
-def test_interrupt_rejects_unknown_session(fake_env, monkeypatch, agent_id):
+def test_interrupt_without_in_memory_session_uses_session_id(fake_env, monkeypatch):
+    # Another instance or a cold start: no local session, interrupt by ID.
+    api = _mock_api(monkeypatch)
+    instance = _fresh_agent_module().Agent()
+    assert instance._sessions == {}
+    asyncio.run(instance.interrupt("other-instance-session"))
+    assert [(m, u) for m, u, _ in api["requests"]] == [
+        ("POST", f"{SESSIONS_URL}/other-instance-session:interrupt"),
+    ]
+
+
+def test_interrupt_after_local_session_is_forgotten(fake_env, monkeypatch):
+    api = _mock_api(monkeypatch)
+    instance = _fresh_agent_module().Agent()
+    asyncio.run(instance.start("ch", 111, 222))
+    instance._sessions.clear()
+    asyncio.run(instance.interrupt("session-id"))
+    method, url, _ = api["requests"][-1]
+    assert (method, url) == ("POST", f"{SESSIONS_URL}/session-id:interrupt")
+
+
+def test_interrupt_rejects_empty_agent_id(fake_env, monkeypatch):
     api = _mock_api(monkeypatch)
     with pytest.raises(ValueError):
-        asyncio.run(_fresh_agent_module().Agent().interrupt(agent_id))
+        asyncio.run(_fresh_agent_module().Agent().interrupt(""))
     assert api["requests"] == []
 
 
-def test_interrupt_route_maps_value_error_to_400(fake_env, monkeypatch, server_module):
+def _mock_interrupt_status(monkeypatch, status_code, payload):
+    api = _mock_api(monkeypatch)
+    send = httpx.AsyncClient.send
+
+    async def send_interrupt(self, request, **kwargs):
+        if request.url.path.endswith(":interrupt"):
+            api["requests"].append((request.method, str(request.url), None))
+            return httpx.Response(status_code, json=payload, request=request)
+        return await send(self, request, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", send_interrupt)
+    return api
+
+
+def test_interrupt_unknown_session_is_value_error(fake_env, monkeypatch):
+    _mock_interrupt_status(monkeypatch, 404, {"code": "NotFound", "message": "session not found"})
+    with pytest.raises(ValueError, match="No active session"):
+        asyncio.run(_fresh_agent_module().Agent().interrupt("unknown"))
+
+
+def test_interrupt_other_api_errors_propagate(fake_env, monkeypatch):
+    from agora_agent import V3ApiError
+
+    _mock_interrupt_status(monkeypatch, 500, {"code": "InternalError", "message": "boom"})
+    with pytest.raises(V3ApiError):
+        asyncio.run(_fresh_agent_module().Agent().interrupt("session-id"))
+
+
+def test_interrupt_route_without_local_session_is_200(fake_env, monkeypatch, server_module):
     from fastapi.testclient import TestClient
 
-    _mock_api(monkeypatch)
+    api = _mock_api(monkeypatch)
+    server_module.agent = _fresh_agent_module().Agent()
+    r = TestClient(server_module.app).post("/interruptAgent", json={"agentId": "session-id"})
+    assert r.status_code == 200 and r.json() == {"code": 0, "msg": "success"}
+    assert api["requests"][-1][:2] == ("POST", f"{SESSIONS_URL}/session-id:interrupt")
+
+
+def test_interrupt_route_maps_unknown_session_to_400(fake_env, monkeypatch, server_module):
+    from fastapi.testclient import TestClient
+
+    _mock_interrupt_status(monkeypatch, 404, {"code": "NotFound", "message": "session not found"})
     server_module.agent = _fresh_agent_module().Agent()
     r = TestClient(server_module.app).post("/interruptAgent", json={"agentId": "unknown"})
     assert r.status_code == 400

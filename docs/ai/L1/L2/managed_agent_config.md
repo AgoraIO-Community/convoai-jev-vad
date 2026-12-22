@@ -116,7 +116,7 @@ The client stores `agent_id` in `agoraData` and later passes it to `/api/stopAge
 
 Stop is idempotent: `Agent.stop` calls `session.stop()` on the in-memory session, or `self.client.stop_agent(agent_id)` when the session is not in memory (for example after a restart). A session that has already ended counts as stopped. If the stop request fails, the session is kept so the caller can retry.
 
-`POST /interruptAgent { agentId }` calls `Agent.interrupt`, which sends the V3 `POST /sessions/{id}:interrupt`. It is the REST counterpart of the toolkit's RTM interrupt.
+`POST /interruptAgent { agentId }` calls `Agent.interrupt`, which sends the V3 `POST /sessions/{id}:interrupt`: through the in-memory session, or with `self.client.sessions.interrupt(agent_session_id=agent_id)` when the session is not in memory (another instance, a cold start or a restart). An unknown or ended session returns `400`. The web client calls it on barge-in alongside the toolkit's RTM interrupt (`useTurnController.ts`).
 
 ## Verification
 

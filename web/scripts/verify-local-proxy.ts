@@ -91,6 +91,10 @@ async function withStubBackend<T>(run: (baseUrl: string) => Promise<T>) {
       })
     }
 
+    if (request.method === 'POST' && url.pathname === '/interruptAgent') {
+      return Response.json({ code: 0, msg: 'success' })
+    }
+
     if (request.method === 'POST' && url.pathname === '/stopAgent') {
       return Response.json({ code: 0, msg: 'success' })
     }
@@ -149,6 +153,15 @@ async function main() {
       (startBody.data as Record<string, unknown>)?.agent_id === 'agent-proxied',
       'POST /api/startAgent should return proxied agent id',
     )
+
+    const interruptResponse = await requestViaRewrite('/api/interruptAgent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agentId: 'agent-proxied' }),
+    })
+    const interruptBody = await getJson(interruptResponse)
+    assert(interruptResponse.status === 200, 'POST /api/interruptAgent should proxy successfully')
+    assert(interruptBody.code === 0, 'POST /api/interruptAgent should preserve proxied success payload')
 
     const stopResponse = await requestViaRewrite('/api/stopAgent', {
       method: 'POST',

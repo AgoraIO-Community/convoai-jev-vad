@@ -69,7 +69,7 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 - `get_config` treats missing, zero, and negative UIDs as "generate a usable UID" before minting an RTC+RTM token.
 - `Agent.start(channel_name, rtc_uid, user_uid)` uses the module-level `AsyncAgora` client, builds `AgoraAgent` from `agora-agents` (`agora_agent`), and creates an async session.
 - `Agent.stop(agent_id)` ends the session.
-- `Agent.interrupt(agent_id)` cuts the agent off with the V3 session `:interrupt`.
+- `Agent.interrupt(agent_id)` cuts the agent off with the V3 session `:interrupt`, by session ID when the session is not in memory.
 
 ## Managed Agent Defaults (server/src/agent.py)
 
