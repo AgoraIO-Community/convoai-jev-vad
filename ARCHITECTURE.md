@@ -63,6 +63,7 @@ Frontend: POST /api/stopAgent { agentId }
 | `/get_config` | GET | Generate connection config (Token007, channel, UIDs) |
 | `/startAgent` | POST | Start the agent session |
 | `/stopAgent` | POST | Stop the agent by `agent_id` |
+| `/interruptAgent` | POST | Interrupt the agent (V3 session `:interrupt`) |
 
 Frontend calls these as `/api/*`. Next rewrites those calls to `AGENT_BACKEND_URL`; the Next app does not run token or AgentKit logic in-process.
 

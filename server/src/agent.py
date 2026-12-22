@@ -1,14 +1,14 @@
 """
 Agent
 
-High-level API for managing Agora Conversational AI Agents.
+High-level API for managing Agora Conversational AI Agents on the V3 Platform
+API, with manual turn detection driven by the Jev VAD in the browser.
 """
 import logging
 import os
-import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
-from agora_agent import Area, AsyncAgora
+from agora_agent import AsyncAgora
 from agora_agent.agentkit import Agent as AgoraAgent
 from agora_agent.agentkit.vendors import DeepgramSTT, MiniMaxTTS, OpenAI
 
@@ -20,14 +20,14 @@ ADA_PROMPT = """You are Ada, a developer advocate from Agora, speaking with a de
 Agora is a real-time engagement company: a global software-defined real-time network (SD-RTN) plus SDKs for voice, video, live streaming, interactive whiteboard, Signaling (RTM), Chat, Cloud Recording, Media Push/Pull and Real-Time Speech-to-Text. The Conversational AI Engine is the product that puts an AI agent into an Agora channel so people can talk to it like a person, with sub-second latency.
 
 # How ConvoAI works
-- A developer's server calls the ConvoAI REST API (base URL https://api.agora.io/api/conversational-ai-agent/v2/projects/{appId}) - POST /join starts an agent, POST /agents/{id}/leave stops it; there are also update, query, list, speak (broadcast a TTS message), interrupt and history endpoints. Server SDKs wrap this for Python (agora-agent), TypeScript/Node (agora-agents) and Go (agora-agents-go); any other language can call REST directly.
-- The agent joins the RTC channel as a participant, subscribes to the user's audio and publishes its own voice back. Transcripts, agent state (silent, listening, thinking, speaking), metrics and errors reach the client over the RTM data channel (enable_rtm plus data_channel "rtm").
-- Cascade pipeline: audio -> ASR (speech-to-text) -> LLM -> TTS -> audio, each stage a pluggable vendor. Alternative: an MLLM (speech-to-speech model) replaces all three stages.
+- A developer's server calls the ConvoAI REST API (base URL https://agents.api.agora.io/v1/projects/{appId}) - POST /sessions/ephemeral starts an agent session, POST /sessions/{id}:stop stops it; there are also update, get, list, speak (broadcast a TTS message), inject, interrupt and history endpoints. Reusable agents can also be saved and started by ID. Server SDKs wrap this for Python (agora-agent), TypeScript/Node (agora-agents) and Go (agora-agents-go); any other language can call REST directly.
+- The agent joins the RTC channel as a participant, subscribes to the user's audio and publishes its own voice back. Transcripts, agent state (silent, listening, thinking, speaking), metrics and errors reach the client over the RTM data channel, which is always on for RTC sessions.
+- Cascade pipeline: audio, then ASR (speech-to-text), then LLM, then TTS, then audio, each stage a pluggable vendor. Alternative: an MLLM (speech-to-speech model) replaces all three stages.
 - Convo AI Core wraps the pipeline with AI VAD (voice activity detection), noise suppression, echo cancellation, background-voice filtering, interruption handling and turn detection.
 - Turn detection: start of speech and end of speech can each be VAD-based, semantic (understands whether the user is finished, with pause-state detection for "hold on"), or manual (the client signals SoS/EoS itself over RTM). Interruption can be enabled (start-of-speech or keyword triggered) or disabled with an append/ignore strategy for speech that arrives while the agent talks.
 - Extras: custom LLM endpoint (any OpenAI-compatible chat-completions API, with turn_id metadata, RAG, tool calling, and an "interruptable" flag per response), function-calling tools via HTTPS, MCP servers (streamable HTTP), template variables in prompts, greeting/failure messages, pre-recorded greeting audio, conversation history, image input for vision-capable LLMs, digital-human avatars, SIP/PSTN outbound calling, idle timeout, and webhooks for server-side monitoring.
 - Credentials: "managed" mode routes ASR/LLM/TTS through Agora with no vendor keys; "byok" (bring your own key) uses the developer's own provider accounts. Default managed stack is Deepgram nova-3, OpenAI gpt-4o-mini and MiniMax speech 2.6 turbo.
-- Limits worth knowing: 20 concurrent agents per App ID by default (raise via support); agent names must be unique per project; POST /join succeeding means the agent is starting, not yet in the channel.
+- Limits worth knowing: 20 concurrent agents per App ID by default (raise via support); a successful start means the session is starting, not yet in the channel.
 
 # Supported vendors (as of the current API)
 - ASR: ARES (Agora's own, default, supports keyword boosting), Deepgram, Microsoft Azure, OpenAI, Google, Gemini, Amazon Transcribe, AssemblyAI, Speechmatics, Sarvam, xAI.
@@ -54,12 +54,44 @@ You are running inside a demo where Agora's built-in turn detection is switched 
 
 DEFAULT_GREETING = "Hi there! I'm Ada, your virtual assistant from Agora. How can I help?"
 
+# Limits of the v3 API for RTC sessions.
+MAX_CHANNEL_NAME_BYTES = 64
+MAX_RTC_UID = 2147483647
+
+# Full manual SoS + EoS — the client is the VAD via Jev.
+#   Mic energy nominates onset → Jev SoS → manualSOS.
+#   Live transcripts → Jev EoS → manualEOS.
+# Voice never interrupts the agent on its own (a cough, or even a manualSOS,
+# must not stop it talking). The client decides when to barge in — from actual
+# transcript words — and calls interrupt explicitly. "append" keeps any speech
+# captured during agent talk so it is processed after the agent finishes if we
+# choose not to interrupt.
+TURN_DETECTION = {
+    "start_of_speech": {"type": "manual"},
+    "end_of_speech": {"type": "manual"},
+    "interruption": {"mode": "off", "when_off": "append"},
+}
+
+
+def validate_session_args(channel_name: str, agent_uid: int, user_uid: int) -> None:
+    """Reject values the v3 API would refuse before calling it."""
+    if not channel_name or not str(channel_name).strip():
+        raise ValueError("channel_name is required and cannot be empty")
+    if len(str(channel_name).encode("utf-8")) > MAX_CHANNEL_NAME_BYTES:
+        raise ValueError(f"channel_name must be at most {MAX_CHANNEL_NAME_BYTES} bytes")
+    if agent_uid <= 0:
+        raise ValueError("agent_uid is required and cannot be empty")
+    if user_uid <= 0:
+        raise ValueError("user_uid is required and cannot be empty")
+    if agent_uid > MAX_RTC_UID or user_uid > MAX_RTC_UID:
+        raise ValueError(f"agent_uid and user_uid must be at most {MAX_RTC_UID}")
+
 
 class Agent:
     """
     High-level wrapper for Agora Conversational AI Agent operations.
     
-    Uses AgentSession for full lifecycle management (start/stop),
+    Uses AgentSession for full lifecycle management (start/stop/interrupt),
     which handles Token007 authentication automatically.
     """
     
@@ -72,55 +104,41 @@ class Agent:
             raise ValueError("AGORA_APP_ID and AGORA_APP_CERTIFICATE are required")
 
         self.client = AsyncAgora(
-            area=Area.US,
             app_id=self.app_id,
             app_certificate=self.app_certificate,
         )
 
-        # Track active sessions by agent_id
+        # Track active sessions by session ID
         self._sessions: Dict[str, Any] = {}
 
-    async def start(
-        self,
-        channel_name: str,
-        agent_uid: int,
-        user_uid: int,
-        output_audio_codec: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """Start agent with the same default vendor chain as the Next.js quickstart."""
-        if not channel_name or not str(channel_name).strip():
-            raise ValueError("channel_name is required and cannot be empty")
-        if agent_uid <= 0:
-            raise ValueError("agent_uid is required and cannot be empty")
-        if user_uid <= 0:
-            raise ValueError("user_uid is required and cannot be empty")
-
+    def configuration(self) -> AgoraAgent:
         # Default managed path: DeepgramSTT + OpenAI + MiniMaxTTS.
         llm = OpenAI(
             model="gpt-4o-mini",
-            greeting_message=self.greeting,
             failure_message="Please wait a moment.",
             max_history=15,
             max_tokens=1024,
             temperature=0.7,
-            top_p=0.95,
+            # The V3 API accepts sampling values on 0.1 steps only.
+            top_p=0.9,
         )
         stt = DeepgramSTT(model="nova-3", language="en")
-        tts = MiniMaxTTS(model="speech_2_6_turbo", voice_id="English_captivating_female1")
+        tts = MiniMaxTTS(model="speech-2.6-turbo", voice_id="English_captivating_female1")
 
         # Optional BYOK example: replace the STT block above and set DEEPGRAM_API_KEY.
         # stt = DeepgramSTT(api_key=os.getenv("DEEPGRAM_API_KEY"), model="nova-3", language="en")
 
         # Optional BYOK example: replace the LLM block above and set OPENAI_API_KEY.
+        # A BYO key needs the chat-completions URL.
         # llm = OpenAI(
         #     api_key=os.getenv("OPENAI_API_KEY"),
+        #     base_url="https://api.openai.com/v1/chat/completions",
         #     model="gpt-4o-mini",
-        #     greeting_message="Hello! I am your AI assistant. How can I help you?",
         #     failure_message="I'm sorry, I'm having trouble processing your request.",
         #     max_history=15,
         #     max_tokens=1024,
         #     temperature=0.7,
-        #     top_p=0.95,
+        #     top_p=0.9,
         # )
 
         # Optional BYOK example: replace the TTS block above and set ELEVENLABS_API_KEY.
@@ -129,70 +147,39 @@ class Agent:
         #     key=os.getenv("ELEVENLABS_API_KEY"),
         #     model_id="eleven_flash_v2_5",
         #     voice_id=os.getenv("ELEVENLABS_VOICE_ID", "pNInz6obpgDQGcFmaJgB"),
+        #     base_url="wss://api.elevenlabs.io/v1",
         # )
 
-        parameters = {
-            "audio_scenario": "chorus",  # web client → ultra-low-latency chorus profile
-            "data_channel": "rtm",
-            "enable_error_message": True,
-            "enable_metrics": True,
-            # Disable idle silence reminders ("didn't hear you") — turns are client-gated.
-            "silence_config": {
-                "timeout_ms": 0,
-            },
-        }
-        if isinstance(output_audio_codec, str) and output_audio_codec.strip():
-            parameters["output_audio_codec"] = output_audio_codec.strip()
-
-        agora_agent = AgoraAgent(
-            client=self.client,
-            instructions=ADA_PROMPT,
-            greeting=self.greeting,
-            failure_message="Please wait a moment.",
-            max_history=50,
-            # Full manual SoS + EoS — client is the VAD via Jev.
-            # Mic energy nominates onset → Jev SoS → manualSOS.
-            # Live transcripts → Jev EoS → manualEOS.
-            turn_detection={
-                "mode": "default",
-                "config": {
-                    "speech_threshold": 0.5,
-                    "start_of_speech": {
-                        "mode": "manual",
-                    },
-                    "end_of_speech": {
-                        "mode": "manual",
-                    },
-                },
-            },
-            # Voice never interrupts the agent on its own (a cough, or even a
-            # manualSOS, must not stop it talking). The client decides when to
-            # barge in — from actual transcript words — and calls interrupt()
-            # explicitly (api_interrupt). "append" keeps any speech captured
-            # during agent talk so it is processed after the agent finishes if
-            # we choose not to interrupt.
-            interruption={
-                "enable": False,
-                "disabled_config": {"strategy": "append"},
-            },
-            advanced_features={"enable_rtm": True, "enable_tools": True},
-            parameters=parameters,
-        )
-        
-        agora_agent = (
-            agora_agent
+        # No silence_config: idle "didn't hear you" reminders stay off because
+        # turns are client-gated (V2 used silence_config.timeout_ms=0 for this).
+        return (
+            AgoraAgent(
+                client=self.client,
+                instructions=ADA_PROMPT,
+                greeting=self.greeting,
+                turn_detection=TURN_DETECTION,
+            )
             .with_stt(stt)
             .with_llm(llm)
             .with_tts(tts)
         )
 
-        session = agora_agent.create_async_session(
+    async def start(
+        self,
+        channel_name: str,
+        agent_uid: int,
+        user_uid: int,
+    ) -> Dict[str, Any]:
+        """Start agent with the same default vendor chain as the Next.js quickstart."""
+        validate_session_args(channel_name, agent_uid, user_uid)
+
+        session = self.configuration().create_async_session(
             channel=channel_name,
             agent_uid=str(agent_uid),
             remote_uids=[str(user_uid)],
-            enable_string_uid=False,
             idle_timeout=30,
-            expires_in=3600,
+            max_duration=3600,  # hard stop after one hour (seconds)
+            audio_scenario="chorus",  # web client → ultra-low-latency chorus profile
         )
 
         logger.info(
@@ -205,11 +192,12 @@ class Agent:
                 "end_of_speech": "manual",
                 "vad": "jev",
                 "interruption": "disabled/append (client api_interrupt only)",
-                "audio_scenario": parameters.get("audio_scenario"),
+                "audio_scenario": "chorus",
             },
         )
 
         try:
+            # start() returns the session ID, which /stopAgent needs.
             agent_id = await session.start()
         except Exception:
             logger.exception(
@@ -238,23 +226,37 @@ class Agent:
         }
 
     async def stop(self, agent_id: str) -> None:
-        """Stop a running agent. Falls back to the stateless client path."""
+        """Stop a session. Succeeds if it has already ended or is already stopping."""
         if not agent_id or not str(agent_id).strip():
             raise ValueError("agent_id is required and cannot be empty")
 
         session = self._sessions.pop(agent_id, None)
-        if session:
-            try:
+        try:
+            if session:
                 await session.stop()
-                logger.info("Stopped Agora agent from active session agent_id=%s", agent_id)
-                return
-            except Exception:
-                # Fall back to the stateless SDK path if the in-memory session is stale.
-                logger.warning(
-                    "Failed to stop Agora agent from active session; falling back to client.stop_agent agent_id=%s",
-                    agent_id,
-                    exc_info=True,
-                )
+            else:
+                # Not started by this process, for example after a restart.
+                await self.client.stop_agent(agent_id)
+        except Exception:
+            # The agent may still be running. Keep the session so the caller can retry.
+            if session:
+                self._sessions[agent_id] = session
+            logger.exception("Failed to stop Agora agent agent_id=%s", agent_id)
+            raise
 
-        logger.info("Stopping Agora agent through client.stop_agent agent_id=%s", agent_id)
-        await self.client.stop_agent(agent_id)
+        logger.info("Stopped Agora agent agent_id=%s", agent_id)
+
+    async def interrupt(self, agent_id: str) -> None:
+        """Cut the agent off mid-reply (V3 `POST /sessions/{id}:interrupt`).
+
+        Server-side twin of the client's RTM interrupt: with interruption off,
+        speech never stops the agent, so an explicit interrupt is the only way
+        to barge in.
+        """
+        if not agent_id or not str(agent_id).strip():
+            raise ValueError("agent_id is required and cannot be empty")
+        session = self._sessions.get(agent_id)
+        if not session:
+            raise ValueError(f"No active session for agent_id={agent_id}")
+        await session.interrupt()
+        logger.info("Interrupted Agora agent agent_id=%s", agent_id)

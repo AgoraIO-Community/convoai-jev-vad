@@ -78,7 +78,7 @@ agora project use my-first-voice-agent
 agora quickstart env write ..
 ```
 
-**Note**: The service uses Token007 authentication generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`. Third-party vendor keys are not required in this default managed setup. The current default chain matches the Next.js quickstart: `DeepgramSTT` (`nova-3`) + `OpenAI` (`gpt-4o-mini`) + `MiniMaxTTS` (`speech_2_6_turbo` / `English_captivating_female1`). The FastAPI sample now uses `AsyncAgora` so the request path matches the local Agora guidance for async frameworks.
+**Note**: The service uses Token007 authentication generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`. Third-party vendor keys are not required in this default managed setup. The current default chain matches the Next.js quickstart: `DeepgramSTT` (`nova-3`) + `OpenAI` (`gpt-4o-mini`) + `MiniMaxTTS` (`speech-2.6-turbo` / `English_captivating_female1`) on the V3 Platform API (`agora-agents==3.0.0b1`). Turn detection is manual (`start_of_speech`/`end_of_speech` `{type: manual}`) with interruption `{mode: off, when_off: append}`; the browser's Jev VAD owns every turn. The FastAPI sample now uses `AsyncAgora` so the request path matches the local Agora guidance for async frameworks.
 
 ### 2. Install Dependencies
 
@@ -131,8 +131,11 @@ curl -X POST http://localhost:8000/stopAgent \
 - `GET /get_config` - Generate connection configuration
 - `POST /startAgent` - Start an agent
 - `POST /stopAgent` - Stop an agent
+- `POST /interruptAgent` - Interrupt a speaking agent (`{"agentId": "..."}`; V3 session `:interrupt`)
+- `POST /judgeTurn` - Jev turn judgment
+- `POST /clientLog` - Mirror the client turn timeline into the server log
 
-`/get_config` now issues one-hour RTC plus RTM tokens. The web client renews both before expiry, matching the reference Next.js session model.
+`/get_config` now issues one-hour RTC plus RTM client tokens (`generate_client_token`; they cannot call the Conversational AI REST API). Channel names are limited to 64 UTF-8 bytes and UIDs to 2147483647. `/startAgent` still accepts a legacy `parameters.output_audio_codec` and ignores it; V3 has no such setting. The web client renews both before expiry, matching the reference Next.js session model.
 
 The repo-level `bun run verify:local:fastapi` check exercises this FastAPI app through the Next proxy path, but it swaps in a fake agent implementation so route wiring can be verified without depending on a live agent start.
 
@@ -143,9 +146,9 @@ The repo-level `bun run verify:local:fastapi` check exercises this FastAPI app t
 
 ## SDK
 
-This project uses `agora-agents` (import `agora_agent`):
+This project uses `agora-agents==3.0.0b1` (import `agora_agent`), which calls the V3 Platform API (`https://agents.api.agora.io`). The V2 version lives on the `v2` branch:
 - Package: `agora_agent`
 - Agent builder: `agora_agent.agentkit.Agent` with fluent `.with_llm()` / `.with_tts()` / `.with_stt()` API
 - Default vendors: `DeepgramSTT`, `OpenAI`, `MiniMaxTTS` from `agora_agent.agentkit.vendors`
-- Optional BYOK examples in `src/agent.py`: `DeepgramSTT`, `OpenAI(api_key=...)`, `ElevenLabsTTS`
-- Token: `agora_agent.agentkit.token.generate_convo_ai_token`
+- Optional BYOK examples in `src/agent.py`: `DeepgramSTT`, `OpenAI(api_key=..., base_url=...)`, `ElevenLabsTTS`
+- Token: `agora_agent.generate_client_token`

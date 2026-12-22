@@ -8,7 +8,7 @@ class FakeAgent:
     def __init__(self):
         self.started_agent_ids = set()
 
-    async def start(self, channel_name: str, agent_uid: int, user_uid: int, output_audio_codec=None):
+    async def start(self, channel_name: str, agent_uid: int, user_uid: int, **kwargs ):
         if not channel_name or agent_uid <= 0 or user_uid <= 0:
             raise ValueError("channel_name, agent_uid, and user_uid must be valid")
 
@@ -24,6 +24,10 @@ class FakeAgent:
         if not agent_id:
             raise ValueError("agent_id is required")
         self.started_agent_ids.discard(agent_id)
+
+    async def interrupt(self, agent_id: str):
+        if agent_id not in self.started_agent_ids:
+            raise ValueError("agent_id is not running")
 
 
 def main():

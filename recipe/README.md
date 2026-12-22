@@ -2,7 +2,7 @@
 
 > **Copyable prompt for coding agents**
 >
-> Add client-side turn detection (Jev VAD) to this Agora Conversational AI app. Read this recipe fully. Start the agent with `turn_detection.config.start_of_speech.mode = "manual"`, `end_of_speech.mode = "manual"`, `interruption = {"enable": false, "disabled_config": {"strategy": "append"}}`, `advanced_features.enable_rtm = true` and `parameters.data_channel = "rtm"`. Copy `server/jev_vad.py` into the FastAPI backend and mount its router (`POST /judgeTurn`); add a `/api/judgeTurn` rewrite if the web app proxies `/api/*`. Copy `web/jev-vad.ts` into the web client and instantiate `JevVad` with the agent uid, local uid and the published microphone `MediaStreamTrack` once the agent is connected; call `stop()` on hang-up. Put `TYPESAFE_API_KEY` in the backend env and `pip install typesafe-sdk`. Do not let any other code call `manualSOS`, `manualEOS` or `interrupt`. Verify: first word is not clipped, "What's the weather like?" gets a reply within ~1 s of silence, "uh-huh" while the agent talks does not interrupt, "wait, stop" does.
+> Add client-side turn detection (Jev VAD) to this Agora Conversational AI app. Read this recipe fully. Start the agent (Agora Conversational AI V3 API) with `turn_detection.start_of_speech = {"type": "manual"}`, `turn_detection.end_of_speech = {"type": "manual"}` and `turn_detection.interruption = {"mode": "off", "when_off": "append"}`, and send no `silence_config`. Copy `server/jev_vad.py` into the FastAPI backend and mount its router (`POST /judgeTurn`); add a `/api/judgeTurn` rewrite if the web app proxies `/api/*`. Copy `web/jev-vad.ts` into the web client and instantiate `JevVad` with the agent uid, local uid and the published microphone `MediaStreamTrack` once the agent is connected; call `stop()` on hang-up. Put `TYPESAFE_API_KEY` in the backend env and `pip install typesafe-sdk`. Do not let any other code call `manualSOS`, `manualEOS` or `interrupt`. Verify: first word is not clipped, "What's the weather like?" gets a reply within ~1 s of silence, "uh-huh" while the agent talks does not interrupt, "wait, stop" does.
 
 ## What you build
 
@@ -62,7 +62,7 @@ state and Jev scores live; the tuning drawer changes every knob without a restar
 ## Step 1 — Start the agent with manual turns and interruption off
 
 Everything else in this recipe assumes the server does **not** decide turns on its own.
-Python SDK (`agora-agent`):
+Python SDK (`agora-agents==3.0.0b1`, V3 Platform API):
 
 ```python
 agent = AgoraAgent(
@@ -70,30 +70,31 @@ agent = AgoraAgent(
     instructions=SYSTEM_PROMPT,
     greeting="Hi! How can I help?",
     turn_detection={
-        "mode": "default",
-        "config": {
-            "start_of_speech": {"mode": "manual"},   # client says when a turn opens
-            "end_of_speech":   {"mode": "manual"},   # client says when it closes
+        "start_of_speech": {"type": "manual"},       # client says when a turn opens
+        "end_of_speech":   {"type": "manual"},       # client says when it closes
+        "interruption": {
+            "mode": "off",                            # voice alone never cuts the agent off
+            "when_off": "append",                     # keep speech captured during agent talk
         },
     },
-    interruption={
-        "enable": False,                              # voice alone never cuts the agent off
-        "disabled_config": {"strategy": "append"},    # keep speech captured during agent talk
-    },
-    advanced_features={"enable_rtm": True},
-    parameters={
-        "data_channel": "rtm",                        # transcripts + agent state to the client
-        "enable_metrics": True,
-        "silence_config": {"timeout_ms": 0},          # no "are you still there?" nags
-        "audio_scenario": "chorus",                   # optional: low-latency profile for web
-    },
+)
+# No silence_config: no "are you still there?" nags.
+session = agent.create_async_session(
+    channel=channel, agent_uid=agent_uid, remote_uids=[user_uid],
+    audio_scenario="chorus",                          # optional: low-latency profile for web
 )
 ```
 
-Raw `/join` equivalent: `properties.turn_detection.config.start_of_speech.mode = "manual"`,
-`…end_of_speech.mode = "manual"`, `properties.interruption = {"enable": false,
-"disabled_config": {"strategy": "append"}}`, `advanced_features.enable_rtm = true`,
-`parameters.data_channel = "rtm"`.
+Raw V3 equivalent (`POST /v1/projects/{appId}/sessions/ephemeral`):
+`agent.pipeline.turn_detection = {"start_of_speech": {"type": "manual"}, "end_of_speech":
+{"type": "manual"}, "interruption": {"mode": "off", "when_off": "append"}}`. Transcripts and
+agent state always reach the client over RTM on V3. To interrupt from a server instead of
+the client toolkit, call `POST /v1/projects/{appId}/sessions/{id}:interrupt`.
+
+On the older V2 API (`/join`) the same setup was
+`turn_detection.config.start_of_speech.mode = "manual"`, `…end_of_speech.mode = "manual"`,
+`interruption = {"enable": false, "disabled_config": {"strategy": "append"}}`,
+`advanced_features.enable_rtm = true` and `parameters.data_channel = "rtm"`.
 
 Two server behaviours to know (measured, not documented):
 

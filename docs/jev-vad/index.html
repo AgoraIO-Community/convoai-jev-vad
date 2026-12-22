@@ -157,16 +157,11 @@
       <div class="card">
         <h3>Agora configuration</h3>
 <pre><span class="k">turn_detection</span> = {
-  <span class="s">"mode"</span>: <span class="s">"default"</span>,
-  <span class="s">"config"</span>: {
-    <span class="s">"start_of_speech"</span>: {<span class="s">"mode"</span>: <span class="s">"manual"</span>},
-    <span class="s">"end_of_speech"</span>:   {<span class="s">"mode"</span>: <span class="s">"manual"</span>},
-  },
+  <span class="s">"start_of_speech"</span>: {<span class="s">"type"</span>: <span class="s">"manual"</span>},
+  <span class="s">"end_of_speech"</span>:   {<span class="s">"type"</span>: <span class="s">"manual"</span>},
+  <span class="s">"interruption"</span>:    {<span class="s">"mode"</span>: <span class="s">"off"</span>, <span class="s">"when_off"</span>: <span class="s">"append"</span>},
 }
-<span class="k">interruption</span> = {<span class="s">"enable"</span>: <span class="p">False</span>,
-                <span class="s">"disabled_config"</span>: {<span class="s">"strategy"</span>: <span class="s">"append"</span>}}
-<span class="k">parameters</span>   = {<span class="s">"data_channel"</span>: <span class="s">"rtm"</span>,
-                <span class="s">"silence_config"</span>: {<span class="s">"timeout_ms"</span>: <span class="p">0</span>}}
+<span class="c"># No silence_config: the server never owns idle time.</span>
 <span class="c"># Agora owns no timing decision after this.</span></pre>
       </div>
       <div class="card">

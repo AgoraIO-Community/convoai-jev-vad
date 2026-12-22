@@ -59,7 +59,7 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 - `CORSMiddleware` with `allow_origins=["*"]`, `allow_credentials=True`.
 - Reads `server/.env` via `python-dotenv` at startup, resolved relative to `server/src/server.py`.
 - Constructs a single `Agent` instance at import time (`agent = Agent()`).
-- Routes registered on an `APIRouter`: `GET /get_config`, `POST /startAgent`, `POST /stopAgent`.
+- Routes registered on an `APIRouter`: `GET /get_config`, `POST /startAgent`, `POST /stopAgent`, `POST /interruptAgent`, `POST /judgeTurn`, `POST /clientLog`.
 - All responses use the envelope `{ "code": 0, "msg": "success", "data": ... }`.
 - Errors funnel through `_to_http_error` → `HTTPException` (`ValueError → 400`, `RuntimeError → 500`, else `500`).
 - `uvicorn.run(app, host="0.0.0.0", port=PORT)` under `if __name__ == "__main__":`.
@@ -69,6 +69,7 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 - `get_config` treats missing, zero, and negative UIDs as "generate a usable UID" before minting an RTC+RTM token.
 - `Agent.start(channel_name, rtc_uid, user_uid)` uses the module-level `AsyncAgora` client, builds `AgoraAgent` from `agora-agents` (`agora_agent`), and creates an async session.
 - `Agent.stop(agent_id)` ends the session.
+- `Agent.interrupt(agent_id)` cuts the agent off with the V3 session `:interrupt`.
 
 ## Managed Agent Defaults (server/src/agent.py)
 
@@ -76,10 +77,10 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 | ----- | ------------ | -------------------------------------------------------------------------- |
 | STT   | `DeepgramSTT`| `model="nova-3"`, `language="en"`                                           |
 | LLM   | `OpenAI`     | `model="gpt-4o-mini"`, greeting/failure overrides, history settings        |
-| TTS   | `MiniMaxTTS` | `model="speech_2_6_turbo"`, `voice_id="English_captivating_female1"`        |
-| VAD   | Agora        | Tunable `turn_detection` dict with start/end mode and timing thresholds    |
+| TTS   | `MiniMaxTTS` | `model="speech-2.6-turbo"`, `voice_id="English_captivating_female1"`        |
+| Turns | Client (Jev) | `turn_detection`: manual `start_of_speech`/`end_of_speech`, `interruption: {mode: off, when_off: append}` |
 
-Agent parameters: `data_channel="rtm"`, `enable_error_message=True`, `enable_metrics=True`. Advanced features: `{"enable_rtm": True, "enable_tools": True}`. Session options: `enable_string_uid=False`, `idle_timeout=30`, `expires_in=3600`.
+The SDK is `agora-agents==3.0.0b1` (V3 Platform API, `https://agents.api.agora.io`). Session options: `idle_timeout=30`, `max_duration=3600`, `audio_scenario="chorus"`. RTM, metrics and error messages are always on for V3 RTC sessions, so there are no `parameters` or `advanced_features`.
 
 ## Why This Shape
 
